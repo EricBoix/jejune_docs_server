@@ -105,7 +105,8 @@ All endpoints, query parameters, and response schemas are listed and executable 
 | `GET`  | `/`                               | Catalog summary landing page (HTML)                                   |
 | `GET`  | `/catalog`                        | List all catalog entries with metadata                                |
 | `GET`  | `/catalog/search?q=<term>`        | Case-insensitive substring search across catalog fields               |
-| `GET`  | `/docs/{name}/markdown`           | Raw markdown content of the document                                  |
+| `GET`  | `/docs/{name}/markdown`           | Raw markdown content of the document: the clean file (`clean_markdown_file` of the manifest, no comment) when there is one, else `markdown_file` |
+| `GET`  | `/docs/{name}/markdown/annotated` | Raw markdown content with every comment of the converter (`markdown_file`: page markers, references of the sentences) |
 | `GET`  | `/docs/{name}/turtle`             | RDF/Turtle knowledge graph (requires `turtle_file` in `catalog.yaml`) |
 | `GET`  | `/docs/{name}/pdf`                | PDF file (requires `INCLUDE_PDFS=true` or `DEV_MODE=true`)            |
 | `GET`  | `/docs/{name}/chapters`           | Ordered list of chapters                                              |

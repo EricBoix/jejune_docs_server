@@ -135,8 +135,20 @@ def search(q: str, request: Request):
 # Document content
 # ---------------------------------------------------------------------------
 
-@app.get('/docs/{name}/markdown', summary='Raw markdown content')
+@app.get('/docs/{name}/markdown', summary='Raw markdown content, without the comments of the converter when the document has a clean file')
 def get_markdown(name: str, request: Request):
+    doc = _require_doc(name, request)
+    settings = request.app.state.settings
+    # The clean file is the one for display (the browser); a document without it
+    # serves its markdown_file, as before
+    path = _doc_path(doc, 'clean_markdown_file', settings) or _doc_path(doc, 'markdown_file', settings)
+    if not path:
+        raise HTTPException(404, 'No markdown file available for this document')
+    return FileResponse(path, media_type='text/markdown; charset=utf-8')
+
+
+@app.get('/docs/{name}/markdown/annotated', summary='Raw markdown content with every comment of the converter (page markers, references of the sentences)')
+def get_markdown_annotated(name: str, request: Request):
     doc = _require_doc(name, request)
     path = _doc_path(doc, 'markdown_file', request.app.state.settings)
     if not path:
