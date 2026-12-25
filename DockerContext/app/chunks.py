@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from pdf_to_markdown import PositionalReference
+
 
 def load_chunks(path: Path) -> list[dict]:
     raw: list[dict] = json.loads(path.read_text())
@@ -16,6 +18,8 @@ def load_chunks(path: Path) -> list[dict]:
             'chapter': heading_chain or None,
             'paragraph': meta.get('paragraph_number'),
             'sentence': meta.get('sentence_number'),
+            # The positional reference that the splitters read in the markdown
+            'reference': meta.get('reference'),
             'page': meta.get('page'),
         })
     return result
@@ -43,3 +47,18 @@ def find_chunk_by_position(
         ),
         None,
     )
+
+
+def find_chunks_by_reference(chunks: list[dict], reference: PositionalReference) -> list[dict]:
+    """The chunks of the element that the reference names and of everything it
+    holds (a sub-chapter selects its paragraphs and sentences): a chunk whose
+    reference is this one, or one that this one is the ancestor of."""
+    found = []
+    for chunk in chunks:
+        try:
+            chunk_reference = PositionalReference.parse(chunk.get('reference') or '')
+        except ValueError:
+            continue
+        if chunk_reference == reference or reference.is_ancestor_of(chunk_reference):
+            found.append(chunk)
+    return found

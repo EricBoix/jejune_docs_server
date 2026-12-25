@@ -1,6 +1,7 @@
 """The docs server answers where a positional reference stands in the clean
 markdown, and serves the clean and the annotated markdown."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from app.main import app
 
 ANNOTATED = """\
 # Book
+
+<!-- page reader=7 pdf=9 -->
 
 ## Chapter <!-- ref 1 -->
 
@@ -37,7 +40,17 @@ def client(tmp_path, monkeypatch):
         'title: A book\nslug: a-book\n'
         'markdown_file: result_data/book_annotated.md\n'
         'clean_markdown_file: result_data/book_clean.md\n'
+        'graph_extractions:\n'
+        '  - model_name: m\n    chunk_short_name: Sentences\n'
+        '    chunk_file: result_data/chunks.json\n    turtle_file: result_data/x.ttl\n'
     )
+    chunks = [
+        {'page_content': 'First sentence.', 'metadata': {'h2': 'Chapter', 'reference': '1:1.1'}},
+        {'page_content': 'Second one.', 'metadata': {'h2': 'Chapter', 'reference': '1:1.2'}},
+        {'page_content': 'Elsewhere.', 'metadata': {'h2': 'Other', 'reference': '2:1.1'}},
+        {'page_content': 'No reference.', 'metadata': {'h2': 'Old'}},
+    ]
+    (document_directory / 'result_data' / 'chunks.json').write_text(json.dumps(chunks))
     catalog = tmp_path / 'catalog.yaml'
     catalog.write_text(f'documents:\n  - name: {DOCUMENT}\n    url: ""\n')
     monkeypatch.setenv('DEV_MODE', 'true')
@@ -87,3 +100,34 @@ def test_a_replaced_clean_file_is_derived_again(client, tmp_path):
 def test_the_clean_markdown_is_served_and_the_annotated_one_too(client):
     assert '<!--' not in client.get(f'/docs/{DOCUMENT}/markdown').text
     assert '<!-- ref 1:1.1 -->' in client.get(f'/docs/{DOCUMENT}/markdown/annotated').text
+
+
+def test_the_element_of_a_reference(client):
+    body = client.get(f'/docs/{DOCUMENT}/references/1:1.2').json()
+    assert body == {
+        'reference': '1:1.2', 'kind': 'sentence', 'parent': '1:1', 'text': 'Second one.',
+        'page': 7, 'pdf_page': 9,
+    }
+
+
+def test_the_element_of_an_unknown_reference_is_a_404(client):
+    assert client.get(f'/docs/{DOCUMENT}/references/5:5.5').status_code == 404
+
+
+def test_several_ranges_in_one_call_and_none_for_an_unknown_one(client):
+    body = client.post(f'/docs/{DOCUMENT}/references/ranges', json=['1:1.1', '8:8']).json()
+    assert body['ranges']['1:1.1']['kind'] == 'sentence'
+    assert body['ranges']['8:8'] is None
+
+
+def test_the_entries_of_a_reference_are_its_whole_subtree(client):
+    entries = f'/docs/{DOCUMENT}/graphs/m/Sentences/entries'
+    assert [entry['page_content'] for entry in client.get(entries, params={'reference': '1'}).json()] == [
+        'First sentence.', 'Second one.']
+    assert [entry['page_content'] for entry in client.get(entries, params={'reference': '1:1.2'}).json()] == [
+        'Second one.']
+    assert client.get(entries, params={'reference': '0'}).status_code == 400
+
+
+def test_the_clean_markdown_has_its_own_path_too(client):
+    assert client.get(f'/docs/{DOCUMENT}/markdown/clean').text == client.get(f'/docs/{DOCUMENT}/markdown').text

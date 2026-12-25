@@ -168,14 +168,23 @@ referenced element stands in the clean markdown (`app/position_table.py`):
   both). The clean file that does not match the annotated one (not the same
   characters) is a `409`.
 
-Two endpoints serve it:
+These endpoints serve it:
 
 - `GET /docs/{name}/references/{reference}/range`: where a positional reference
   (`3.2:5.1`, `3.2:5` or `3.2`) stands, as `{reference, kind, sl, sc, el, ec,
   markdown_hash}`. Lines and columns start at 1, columns are in UTF-16 code units
   (what the editor counts) and the end is the position after the last character.
   `400` when the text is no reference, `404` when no element has it;
-- `GET /docs/{name}/position-table`: the whole table (for debugging and tests).
+- `GET /docs/{name}/position-table`: the whole table (for debugging and tests);
+- `GET /docs/{name}/references/{reference}`: the element itself, as
+  `{reference, kind, parent, text, page, pdf_page}` (the page where it starts,
+  from the page markers: provenance, never part of the reference);
+- `POST /docs/{name}/references/ranges` with a JSON list of references: their
+  ranges in one call (`null` for a reference that no element has);
+- `GET /docs/{name}/graphs/{model}/{chunk}/entries?reference=3.2`: the chunks of
+  that reference and of everything it holds (a sub-chapter: its paragraphs and
+  sentences), by the `reference` metadata that the splitters write;
+- `GET /docs/{name}/markdown/clean`: the same as `/markdown`.
 
 The page, the text and the chapter titles are not in the table: it only answers
 "where". The reference is a public contract (see `design_positional_referencing.md`

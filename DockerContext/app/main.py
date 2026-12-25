@@ -5,14 +5,14 @@ from pathlib import Path
 from typing import Optional
 
 import yaml
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pdf_to_markdown import PositionalReference
 
 from .catalog import CatalogService
-from .chunks import find_chunk_by_position, get_chapters, load_chunks
+from .chunks import find_chunk_by_position, find_chunks_by_reference, get_chapters, load_chunks
 from .position_table import PositionTable, PositionTableError
 
 
@@ -141,6 +141,7 @@ def search(q: str, request: Request):
 # Document content
 # ---------------------------------------------------------------------------
 
+@app.get('/docs/{name}/markdown/clean', summary='Same as /markdown: the markdown for display')
 @app.get('/docs/{name}/markdown', summary='Raw markdown content, without the comments of the converter when the document has a clean file')
 def get_markdown(name: str, request: Request):
     doc = _require_doc(name, request)
@@ -194,6 +195,43 @@ def get_reference_range(name: str, reference: str, request: Request):
     if found is None:
         raise HTTPException(404, f"No element of this document has the reference '{reference}'")
     return {'reference': parsed.text, **found.as_dict(), 'markdown_hash': table.markdown_hash}
+
+
+def _parsed_reference(reference: str) -> PositionalReference:
+    try:
+        return PositionalReference.parse(reference)
+    except ValueError:
+        raise HTTPException(400, f"'{reference}' is not the text of a positional reference")
+
+
+@app.get('/docs/{name}/references/{reference}', summary='The element that a positional reference names')
+def get_reference(name: str, reference: str, request: Request):
+    doc = _require_doc(name, request)
+    parsed = _parsed_reference(reference)
+    table = _position_table(doc, request)
+    found = table.range_of(parsed)
+    if found is None:
+        raise HTTPException(404, f"No element of this document has the reference '{reference}'")
+    parent = parsed.parent()
+    return {
+        'reference': parsed.text,
+        'kind': found.kind.value,
+        'parent': parent.text if parent is not None else None,
+        'text': table.text_of(parsed),
+        **found.provenance(),
+    }
+
+
+@app.post('/docs/{name}/references/ranges', summary='Ranges of several positional references in one call')
+def get_reference_ranges(name: str, request: Request, references: list[str] = Body(...)):
+    doc = _require_doc(name, request)
+    table = _position_table(doc, request)
+    ranges = {}
+    for reference in references:
+        found = table.range_of(_parsed_reference(reference))
+        # A reference that does not resolve is told, never defaulted
+        ranges[reference] = None if found is None else found.as_dict()
+    return {'markdown_hash': table.markdown_hash, 'ranges': ranges}
 
 
 @app.get('/docs/{name}/position-table', summary='Whole position table of a document (for debugging and tests)')
@@ -296,7 +334,7 @@ def list_chunk_chapters(name: str, model_name: str, chunk_short_name: str, reque
 
 @app.get(
     '/docs/{name}/graphs/{model_name}/{chunk_short_name}/entries',
-    summary='Parsed chunk entries, optionally filtered by chapter / paragraph / sentence',
+    summary='Parsed chunk entries, optionally filtered by reference (its whole subtree) or by chapter / paragraph / sentence',
 )
 def get_chunk_entries(
     name: str,
@@ -306,8 +344,13 @@ def get_chunk_entries(
     chapter: Optional[str] = None,
     paragraph: Optional[int] = None,
     sentence: Optional[int] = None,
+    reference: Optional[str] = None,
 ):
     chunks = _load_chunk_entries(name, model_name, chunk_short_name, request)
+    if reference is not None:
+        # A reference selects its whole subtree (a sub-chapter: its paragraphs
+        # and sentences)
+        return find_chunks_by_reference(chunks, _parsed_reference(reference))
     if chapter is not None and paragraph is not None and sentence is not None:
         result = find_chunk_by_position(chunks, chapter, paragraph, sentence)
         if result is None:

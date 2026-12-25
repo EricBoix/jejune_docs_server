@@ -5,7 +5,7 @@ from array import array
 from dataclasses import dataclass
 from itertools import compress
 
-from pdf_to_markdown import PositionalReference, ReferenceComment, ReferenceKind
+from pdf_to_markdown import PageMarker, PositionalReference, ReferenceComment, ReferenceKind
 
 
 class PositionTableError(ValueError):
@@ -24,6 +24,16 @@ class Range:
     start_column: int
     end_line: int
     end_column: int
+    # The characters of the clean markdown that it covers (Python offsets)
+    start_offset: int = 0
+    end_offset: int = 0
+    # The page where it starts (provenance: never part of the reference)
+    page: PageMarker | None = None
+
+    def provenance(self) -> dict:
+        if self.page is None:
+            return {}
+        return {'page': self.page.reader_page_number, 'pdf_page': self.page.pdf_page_number}
 
     def as_dict(self) -> dict:
         return {
@@ -56,8 +66,9 @@ class PositionTable:
     # What a header line starts with, before its title
     HEADER_MARK = '# \t'
 
-    def __init__(self, ranges: dict[str, Range], markdown_hash: str) -> None:
+    def __init__(self, ranges: dict[str, Range], markdown_hash: str, clean: str = '') -> None:
         self.ranges = ranges
+        self.clean = clean
         # The hash of the clean markdown that the table describes: a table is
         # refused for any other file
         self.markdown_hash = markdown_hash
@@ -69,12 +80,19 @@ class PositionTable:
     def range_of(self, reference: PositionalReference) -> Range | None:
         return self.ranges.get(reference.text)
 
+    def text_of(self, reference: PositionalReference) -> str | None:
+        """The text of the element, as the clean markdown holds it (its line
+        breaks too)."""
+        found = self.range_of(reference)
+        return None if found is None else self.clean[found.start_offset:found.end_offset]
+
     @classmethod
     def derive(cls, annotated: str, clean: str) -> 'PositionTable':
         non_space_offsets = array('I', compress(
             range(len(clean)), map(_is_not_space, clean)
         ))
-        events = cls._reference_events(annotated, len(non_space_offsets))
+        events, page_events = cls._comment_events(annotated, len(non_space_offsets))
+        page_counts = [count for count, _ in page_events]
         positions = _Positions(clean)
         spans: dict[str, tuple[int, int, ReferenceKind]] = {}
         sentence_spans: dict[str, tuple[int, int]] = {}
@@ -103,19 +121,23 @@ class PositionTable:
                 boundary = bisect.bisect_left(non_space_offsets, end)
         for paragraph, (start, end) in sentence_spans.items():
             spans[paragraph] = (start, end, ReferenceKind.PARAGRAPH)
-        ranges = {
-            text: positions.range_of(kind, start, end)
-            for text, (start, end, kind) in spans.items()
-        }
-        return cls(ranges, cls.hash_of(clean))
+        ranges = {}
+        for text, (start, end, kind) in spans.items():
+            # The page that the last marker before the element tells
+            before = bisect.bisect_right(page_counts, bisect.bisect_left(non_space_offsets, start)) - 1
+            page = page_events[before][1] if before >= 0 else None
+            ranges[text] = positions.range_of(kind, start, end, page)
+        return cls(ranges, cls.hash_of(clean), clean)
 
     @classmethod
-    def _reference_events(
+    def _comment_events(
         cls, annotated: str, expected_count: int
-    ) -> list[tuple[int, PositionalReference]]:
-        """For each reference comment of the annotated markdown, the number of
-        characters that are not white space (comments apart) before it."""
+    ) -> tuple[list[tuple[int, PositionalReference]], list[tuple[int, PageMarker]]]:
+        """For each reference comment and each page marker of the annotated
+        markdown, the number of characters that are not white space (comments
+        apart) before it."""
         events = []
+        page_events = []
         count = 0
         position = 0
         for match in cls.COMMENT.finditer(annotated):
@@ -123,6 +145,9 @@ class PositionTable:
             reference = ReferenceComment.parse(match.group(0))
             if reference is not None:
                 events.append((count, reference))
+            page = PageMarker.parse(match.group(0))
+            if page is not None:
+                page_events.append((count, page))
             position = match.end()
         count += _count_non_space(annotated[position:])
         if count != expected_count:
@@ -131,7 +156,7 @@ class PositionTable:
                 f'white space, the annotated one without its comments has {count}: '
                 'the clean file is not the annotated file without its comments.'
             )
-        return events
+        return events, page_events
 
 
 def _is_not_space(character: str) -> bool:
@@ -158,10 +183,10 @@ class _Positions:
         column = _utf16_length(self.text[self.line_starts[line]:offset])
         return line + 1, column + 1
 
-    def range_of(self, kind: ReferenceKind, start: int, end: int) -> Range:
+    def range_of(self, kind: ReferenceKind, start: int, end: int, page: PageMarker | None) -> Range:
         start_line, start_column = self.position_of(start)
         end_line, end_column = self.position_of(end)
-        return Range(kind, start_line, start_column, end_line, end_column)
+        return Range(kind, start_line, start_column, end_line, end_column, start, end, page)
 
     def title_start(self, end: int, header_mark: str) -> int:
         """The offset where the title of the header line that ends at the given
