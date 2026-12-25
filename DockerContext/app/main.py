@@ -9,9 +9,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pdf_to_markdown import PositionalReference
 
 from .catalog import CatalogService
 from .chunks import find_chunk_by_position, get_chapters, load_chunks
+from .position_table import PositionTable, PositionTableError
 
 
 class ServerSettings:
@@ -53,6 +55,9 @@ async def lifespan(application: FastAPI):
     application.state.settings = ServerSettings()
     application.state.catalog_service = CatalogService()
     application.state.project_link_cache = ProjectLinkCache()
+    # The position table of each document, with the hashes of the two files it
+    # was derived from (a replaced file derives it again)
+    application.state.position_tables = {}
     yield
 
 
@@ -71,12 +76,13 @@ app = FastAPI(
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"])
 
-app.mount("/static", StaticFiles(directory="/app/static"), name="static")
+# (/app/static in the container: the directory of this module)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 
 @app.get("/", include_in_schema=False)
 async def landing():
-    return FileResponse("/app/static/index.html")
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.get("/config", include_in_schema=False)
@@ -154,6 +160,50 @@ def get_markdown_annotated(name: str, request: Request):
     if not path:
         raise HTTPException(404, 'No markdown file available for this document')
     return FileResponse(path, media_type='text/markdown; charset=utf-8')
+
+
+def _position_table(doc: dict, request: Request) -> PositionTable:
+    settings = request.app.state.settings
+    annotated_path = _doc_path(doc, 'markdown_file', settings)
+    clean_path = _doc_path(doc, 'clean_markdown_file', settings)
+    if not annotated_path or not clean_path:
+        raise HTTPException(404, 'This document has no annotated and clean markdown: no position table')
+    annotated = annotated_path.read_bytes().decode('utf-8')
+    clean = clean_path.read_bytes().decode('utf-8')
+    hashes = (PositionTable.hash_of(annotated), PositionTable.hash_of(clean))
+    cached = request.app.state.position_tables.get(doc['name'])
+    if cached and cached[0] == hashes:
+        return cached[1]
+    try:
+        table = PositionTable.derive(annotated, clean)
+    except PositionTableError as error:
+        raise HTTPException(409, str(error))
+    request.app.state.position_tables[doc['name']] = (hashes, table)
+    return table
+
+
+@app.get('/docs/{name}/references/{reference}/range', summary='Range of a positional reference in the clean markdown')
+def get_reference_range(name: str, reference: str, request: Request):
+    doc = _require_doc(name, request)
+    try:
+        parsed = PositionalReference.parse(reference)
+    except ValueError:
+        raise HTTPException(400, f"'{reference}' is not the text of a positional reference")
+    table = _position_table(doc, request)
+    found = table.range_of(parsed)
+    if found is None:
+        raise HTTPException(404, f"No element of this document has the reference '{reference}'")
+    return {'reference': parsed.text, **found.as_dict(), 'markdown_hash': table.markdown_hash}
+
+
+@app.get('/docs/{name}/position-table', summary='Whole position table of a document (for debugging and tests)')
+def get_position_table(name: str, request: Request):
+    doc = _require_doc(name, request)
+    table = _position_table(doc, request)
+    return {
+        'markdown_hash': table.markdown_hash,
+        'ranges': {reference: found.as_dict() for reference, found in table.ranges.items()},
+    }
 
 
 @app.get('/docs/{name}/markdown-url', summary='Canonical public URL for the raw markdown')

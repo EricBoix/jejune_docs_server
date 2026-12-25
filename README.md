@@ -105,8 +105,8 @@ All endpoints, query parameters, and response schemas are listed and executable 
 | `GET`  | `/`                               | Catalog summary landing page (HTML)                                   |
 | `GET`  | `/catalog`                        | List all catalog entries with metadata                                |
 | `GET`  | `/catalog/search?q=<term>`        | Case-insensitive substring search across catalog fields               |
-| `GET`  | `/docs/{name}/markdown`           | Raw markdown content of the document: the clean file (`clean_markdown_file` of the manifest, no comment) when there is one, else `markdown_file` |
-| `GET`  | `/docs/{name}/markdown/annotated` | Raw markdown content with every comment of the converter (`markdown_file`: page markers, references of the sentences) |
+| `GET`  | `/docs/{name}/markdown`           | Raw markdown: the clean file if the manifest has one                  |
+| `GET`  | `/docs/{name}/markdown/annotated` | Raw markdown with every comment (`markdown_file`)                     |
 | `GET`  | `/docs/{name}/turtle`             | RDF/Turtle knowledge graph (requires `turtle_file` in `catalog.yaml`) |
 | `GET`  | `/docs/{name}/pdf`                | PDF file (requires `INCLUDE_PDFS=true` or `DEV_MODE=true`)            |
 | `GET`  | `/docs/{name}/chapters`           | Ordered list of chapters                                              |
@@ -148,3 +148,38 @@ volumes:
 
 In dev mode the service reads documents from `/docs-mount` instead of the baked-in
 `/docs` layer, and PDF access is unrestricted regardless of `INCLUDE_PDFS`.
+
+## Position table
+
+The docs server derives, for each document that has both `markdown_file` (the
+annotated markdown) and `clean_markdown_file`, a table that tells where each
+referenced element stands in the clean markdown (`app/position_table.py`):
+
+- the reference of an element is the one that the converter wrote in a comment
+  (`<!-- ref 3.2:5.1 -->`): the table never counts anything itself;
+- the clean file is the annotated file without its comments, so the two hold the
+  same characters but the white space: the *k*-th character that is not white
+  space of one is the *k*-th of the other, which gives each comment its place in
+  the clean file. A sentence is what stands between its comment and the previous
+  one, a paragraph spans its sentences, a header is its title, a table is its
+  rows (its comment stands before it);
+- the table is derived on the first request, kept in memory by document, and
+  derived again when one of the two files changes (it is keyed by the hash of
+  both). The clean file that does not match the annotated one (not the same
+  characters) is a `409`.
+
+Two endpoints serve it:
+
+- `GET /docs/{name}/references/{reference}/range`: where a positional reference
+  (`3.2:5.1`, `3.2:5` or `3.2`) stands, as `{reference, kind, sl, sc, el, ec,
+  markdown_hash}`. Lines and columns start at 1, columns are in UTF-16 code units
+  (what the editor counts) and the end is the position after the last character.
+  `400` when the text is no reference, `404` when no element has it;
+- `GET /docs/{name}/position-table`: the whole table (for debugging and tests).
+
+The page, the text and the chapter titles are not in the table: it only answers
+"where". The reference is a public contract (see `design_positional_referencing.md`
+of pdf-to-markdown).
+
+The tests (`tests/`) need `pytest`, `fastapi`, `httpx`, `pyyaml` and
+`pdf-to-markdown`; the Docker image runs Python 3.15 for the same reason.

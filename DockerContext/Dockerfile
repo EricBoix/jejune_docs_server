@@ -1,5 +1,5 @@
 # Stage 1 - clone doc repos
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir pyyaml
@@ -22,14 +22,17 @@ RUN --mount=type=secret,id=git_credentials \
     && rm -f /tmp/git_credentials
 
 # Stage 2 - runtime
-FROM python:3.12-slim
+# Python 3.15 (and not the slim image, that has no git): the server imports
+# pdf-to-markdown (PositionalReference, ReferenceComment), installed from git
+FROM python:3.15
 
 ARG INCLUDE_PDFS=false
 ENV INCLUDE_PDFS=${INCLUDE_PDFS} \
     DEV_MODE=false \
     DEV_DOCS_MOUNT=/docs-mount
 
-RUN pip install --no-cache-dir fastapi uvicorn[standard] pyyaml
+RUN pip install --no-cache-dir fastapi uvicorn[standard] pyyaml \
+    "pdf-to-markdown @ git+https://github.com/EricBoix/pdf-to-markdown.git"
 
 COPY --from=builder /docs /docs
 COPY --from=builder /catalog.yaml /catalog.yaml
