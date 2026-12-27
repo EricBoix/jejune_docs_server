@@ -106,12 +106,25 @@ All endpoints, query parameters, and response schemas are listed and executable 
 | `GET`  | `/catalog`                        | List all catalog entries with metadata                                |
 | `GET`  | `/catalog/search?q=<term>`        | Case-insensitive substring search across catalog fields               |
 | `GET`  | `/docs/{name}/markdown`           | Raw markdown: the clean file if the manifest has one                  |
+| `GET`  | `/docs/{name}/markdown/clean`     | The same as `/markdown`                                               |
 | `GET`  | `/docs/{name}/markdown/annotated` | Raw markdown with every comment (`markdown_file`)                     |
-| `GET`  | `/docs/{name}/turtle`             | RDF/Turtle knowledge graph (requires `turtle_file` in `catalog.yaml`) |
+| `GET`  | `/docs/{name}/markdown-url`       | Canonical public URL of `/markdown`                                   |
 | `GET`  | `/docs/{name}/pdf`                | PDF file (requires `INCLUDE_PDFS=true` or `DEV_MODE=true`)            |
-| `GET`  | `/docs/{name}/chapters`           | Ordered list of chapters                                              |
-| `GET`  | `/docs/{name}/sentences`          | All sentences; filter with `?chapter=`, `?paragraph=`, `?sentence=`   |
-| `GET`  | `/docs/{name}/sentences/{index}`  | Single sentence by 0-based array index                                |
+| `GET`  | `/docs/{name}/graphs`             | The knowledge-graph extractions of the document                       |
+
+The routes under `/docs/{name}/graphs/{model}/{chunk}/` serve one extraction:
+
+- `turtle`: the RDF/Turtle knowledge graph (`turtle_file` of the manifest);
+- `setups/{setup_name}`: a graph viewer setup;
+- `chunks`: the chunk file as it is (JSON);
+- `chapters`: the chapter names, in order of first appearance;
+- `entries`: the parsed chunks, with their `reference`. `?reference=3.2`
+  selects the chunks of that reference and of everything it holds. The chunks
+  are told apart by the reference that the converter wrote: the filters
+  `chapter`, `paragraph` and `sentence` (numbers that the splitters counted
+  themselves) are gone, and a request that still sends one is refused with a
+  `400`;
+- `entries/{index}`: one parsed chunk, by its 0-based index.
 
 ## Health check
 

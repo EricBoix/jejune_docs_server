@@ -16,8 +16,6 @@ def load_chunks(path: Path) -> list[dict]:
             'array_index': i,
             'page_content': item.get('page_content', ''),
             'chapter': heading_chain or None,
-            'paragraph': meta.get('paragraph_number'),
-            'sentence': meta.get('sentence_number'),
             # The positional reference that the splitters read in the markdown
             'reference': meta.get('reference'),
             'page': meta.get('page'),
@@ -32,21 +30,6 @@ def get_chapters(chunks: list[dict]) -> list[str]:
         if chapter and chapter not in seen:
             seen.append(chapter)
     return seen
-
-
-def find_chunk_by_position(
-    chunks: list[dict], chapter: str, paragraph: int, sentence: int
-) -> dict | None:
-    chapter_lower = chapter.lower()
-    return next(
-        (
-            chunk for chunk in chunks
-            if (chunk.get('chapter') or '').lower() == chapter_lower
-            and chunk.get('paragraph') == paragraph
-            and chunk.get('sentence') == sentence
-        ),
-        None,
-    )
 
 
 def find_chunks_by_reference(chunks: list[dict], reference: PositionalReference) -> list[dict]:

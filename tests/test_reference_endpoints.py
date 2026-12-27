@@ -131,3 +131,19 @@ def test_the_entries_of_a_reference_are_its_whole_subtree(client):
 
 def test_the_clean_markdown_has_its_own_path_too(client):
     assert client.get(f'/docs/{DOCUMENT}/markdown/clean').text == client.get(f'/docs/{DOCUMENT}/markdown').text
+
+
+def test_the_entries_without_filter_are_all_the_chunks_with_their_reference(client):
+    entries = client.get(f'/docs/{DOCUMENT}/graphs/m/Sentences/entries').json()
+    assert [entry['reference'] for entry in entries] == ['1:1.1', '1:1.2', '2:1.1', None]
+    # (no number that the splitters counted themselves: the reference says it)
+    assert set(entries[0]) == {'array_index', 'page_content', 'chapter', 'reference', 'page'}
+
+
+def test_the_filters_by_name_and_by_number_are_refused_not_ignored(client):
+    entries = f'/docs/{DOCUMENT}/graphs/m/Sentences/entries'
+    for removed in ('chapter', 'paragraph', 'sentence'):
+        answer = client.get(entries, params={removed: '1'})
+        assert answer.status_code == 400
+        assert removed in answer.json()['detail']
+        assert 'reference=' in answer.json()['detail']

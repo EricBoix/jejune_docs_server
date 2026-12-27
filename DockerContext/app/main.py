@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pdf_to_markdown import PositionalReference
 
 from .catalog import CatalogService
-from .chunks import find_chunk_by_position, find_chunks_by_reference, get_chapters, load_chunks
+from .chunks import find_chunks_by_reference, get_chapters, load_chunks
 from .position_table import PositionTable, PositionTableError
 
 
@@ -334,32 +334,35 @@ def list_chunk_chapters(name: str, model_name: str, chunk_short_name: str, reque
 
 @app.get(
     '/docs/{name}/graphs/{model_name}/{chunk_short_name}/entries',
-    summary='Parsed chunk entries, optionally filtered by reference (its whole subtree) or by chapter / paragraph / sentence',
+    summary='Parsed chunk entries, optionally those of a reference (its whole subtree)',
 )
 def get_chunk_entries(
     name: str,
     model_name: str,
     chunk_short_name: str,
     request: Request,
-    chapter: Optional[str] = None,
-    paragraph: Optional[int] = None,
-    sentence: Optional[int] = None,
     reference: Optional[str] = None,
 ):
+    # The chunks are told apart by their reference, the one that the converter
+    # wrote: the filters by chapter name, paragraph number and sentence number
+    # (numbers that the splitters counted themselves) are gone. A caller that still
+    # sends one is told, not served the whole list as if it had been applied.
+    removed = [
+        filter_name for filter_name in ('chapter', 'paragraph', 'sentence')
+        if filter_name in request.query_params
+    ]
+    if removed:
+        raise HTTPException(
+            400,
+            f"The filter(s) {', '.join(removed)} no longer exist: select the chunks "
+            "with reference=<positional reference> (e.g. 3.2:5.1, 3.2:5 or 3.2)",
+        )
     chunks = _load_chunk_entries(name, model_name, chunk_short_name, request)
-    if reference is not None:
-        # A reference selects its whole subtree (a sub-chapter: its paragraphs
-        # and sentences)
-        return find_chunks_by_reference(chunks, _parsed_reference(reference))
-    if chapter is not None and paragraph is not None and sentence is not None:
-        result = find_chunk_by_position(chunks, chapter, paragraph, sentence)
-        if result is None:
-            raise HTTPException(404, 'Chunk not found at the given position')
-        return result
-    if chapter is not None:
-        chapter_lower = chapter.lower()
-        chunks = [chunk for chunk in chunks if (chunk.get('chapter') or '').lower() == chapter_lower]
-    return chunks
+    if reference is None:
+        return chunks
+    # A reference selects its whole subtree (a sub-chapter: its paragraphs and
+    # sentences)
+    return find_chunks_by_reference(chunks, _parsed_reference(reference))
 
 
 @app.get(
