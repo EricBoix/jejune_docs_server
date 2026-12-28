@@ -141,6 +141,10 @@ def search(q: str, request: Request):
 # Document content
 # ---------------------------------------------------------------------------
 
+# The path of the markdown of each profile (see OutputProfile): the clean one is
+# the one for display, and the one that /markdown-url gives by default
+MARKDOWN_PROFILE_PATHS = {'clean': 'markdown', 'annotated': 'markdown/annotated'}
+
 @app.get('/docs/{name}/markdown/clean', summary='Same as /markdown: the markdown for display')
 @app.get('/docs/{name}/markdown', summary='Raw markdown content, without the comments of the converter when the document has a clean file')
 def get_markdown(name: str, request: Request):
@@ -244,11 +248,15 @@ def get_position_table(name: str, request: Request):
     }
 
 
-@app.get('/docs/{name}/markdown-url', summary='Canonical public URL for the raw markdown')
-def get_markdown_url(name: str, request: Request):
+@app.get('/docs/{name}/markdown-url', summary='Canonical public URL for the raw markdown (profile=clean, the default, or annotated)')
+def get_markdown_url(name: str, request: Request, profile: str = 'clean'):
     _require_doc(name, request)
+    if profile not in MARKDOWN_PROFILE_PATHS:
+        raise HTTPException(
+            400, f"Unknown profile '{profile}': one of {', '.join(MARKDOWN_PROFILE_PATHS)}"
+        )
     base = str(request.base_url).rstrip('/')
-    return {"markdown_url": f"{base}/docs/{name}/markdown"}
+    return {"markdown_url": f"{base}/docs/{name}/{MARKDOWN_PROFILE_PATHS[profile]}"}
 
 
 @app.get('/docs/{name}/pdf', summary='PDF file (requires INCLUDE_PDFS=true or DEV_MODE=true)')

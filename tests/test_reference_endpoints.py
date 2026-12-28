@@ -147,3 +147,19 @@ def test_the_filters_by_name_and_by_number_are_refused_not_ignored(client):
         assert answer.status_code == 400
         assert removed in answer.json()['detail']
         assert 'reference=' in answer.json()['detail']
+
+
+def test_the_markdown_url_is_the_clean_one_by_default_and_the_annotated_one_on_request(client):
+    base = str(client.base_url).rstrip('/')
+    url = f'/docs/{DOCUMENT}/markdown-url'
+    assert client.get(url).json() == {'markdown_url': f'{base}/docs/{DOCUMENT}/markdown'}
+    assert client.get(url, params={'profile': 'clean'}).json() == client.get(url).json()
+    annotated = client.get(url, params={'profile': 'annotated'}).json()['markdown_url']
+    assert annotated == f'{base}/docs/{DOCUMENT}/markdown/annotated'
+    assert '<!-- ref 1:1.1 -->' in client.get(f'/docs/{DOCUMENT}/markdown/annotated').text
+
+
+def test_an_unknown_profile_of_the_markdown_url_is_refused(client):
+    answer = client.get(f'/docs/{DOCUMENT}/markdown-url', params={'profile': 'markers'})
+    assert answer.status_code == 400
+    assert 'clean' in answer.json()['detail'] and 'annotated' in answer.json()['detail']

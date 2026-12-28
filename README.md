@@ -108,7 +108,7 @@ All endpoints, query parameters, and response schemas are listed and executable 
 | `GET`  | `/docs/{name}/markdown`           | Raw markdown: the clean file if the manifest has one                  |
 | `GET`  | `/docs/{name}/markdown/clean`     | The same as `/markdown`                                               |
 | `GET`  | `/docs/{name}/markdown/annotated` | Raw markdown with every comment (`markdown_file`)                     |
-| `GET`  | `/docs/{name}/markdown-url`       | Canonical public URL of `/markdown`                                   |
+| `GET`  | `/docs/{name}/markdown-url`       | Canonical public URL of `/markdown` (`?profile=annotated`: that of `/markdown/annotated`; `clean` by default) |
 | `GET`  | `/docs/{name}/pdf`                | PDF file (requires `INCLUDE_PDFS=true` or `DEV_MODE=true`)            |
 | `GET`  | `/docs/{name}/graphs`             | The knowledge-graph extractions of the document                       |
 
